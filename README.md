@@ -2,6 +2,18 @@
 
 A zero-dependency Rust library for reading, writing, transforming, and composing Standard MIDI Files (SMF Format 0, 1, and 2).
 
+## Why `midi_oxide`?
+
+Most other MIDI libraries focus either on low-level, zero-copy wire parsing (leaving you to manage lifetimes against raw byte buffers and manually compute delta times, pair note-on/note-off events, and track tempo changes) or on basic file I/O without higher-level musical tooling.
+
+If you need a crate with:
+
+- **Owned, easy-to-mutate data structures** you can inspect, edit, and serialize without lifetime gymnastics,
+- **Two-way musical tooling out of the box** — extracting paired `Note`s with start/duration from existing files, transforming tracks (`transpose`, `quantize`, Format 0 ↔ 1 conversion), and composing new music with `TrackBuilder`, `BeatGrid`, `TempoMap`, scales, chords, and General MIDI constants, and
+- **Zero external dependencies** for fast builds and a minimal footprint,
+
+then `midi_oxide` is built for those needs.
+
 ## Features
 
 - **Zero dependencies** — built purely on the Rust standard library (`std`).
