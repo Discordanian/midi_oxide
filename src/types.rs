@@ -1,9 +1,13 @@
+//! Core Standard MIDI File data structures (`MidiFile`, `MidiTrack`, `MidiEvent`, `MidiMessage`, `MetaEvent`).
+
 use crate::error::{MidiError, Result};
 
 /// A complete Standard MIDI File (SMF), consisting of a header and one or more tracks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MidiFile {
+    /// Header chunk metadata (`MThd`).
     pub header: MidiHeader,
+    /// Track chunks (`MTrk`) contained in this file.
     pub tracks: Vec<MidiTrack>,
 }
 
@@ -81,7 +85,9 @@ pub enum TimeDivision {
     TicksPerQuarterNote(u16),
     /// SMPTE timecode: frames per second (typically 24, 25, 29, or 30) and ticks per frame.
     Smpte {
+        /// SMPTE frame rate (typically `24`, `25`, `29` for 29.97 drop-frame, or `30`).
         frames_per_second: u8,
+        /// Sub-frame tick resolution per SMPTE frame.
         ticks_per_frame: u8,
     },
 }
@@ -149,6 +155,7 @@ impl TimeDivision {
 /// A single MIDI track (`MTrk`) containing an ordered sequence of timed events.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MidiTrack {
+    /// Ordered sequence of delta-timed events in this track.
     pub events: Vec<MidiEvent>,
 }
 
@@ -196,8 +203,11 @@ impl MidiEvent {
 pub enum MidiMessage {
     /// Note Off (`0x8n`): releases a note on `channel` (`0..=15`).
     NoteOff {
+        /// MIDI channel (`0..=15`).
         channel: u8,
+        /// MIDI note number (`0..=127`).
         note: u8,
+        /// Release velocity (`0..=127`).
         velocity: u8,
     },
     /// Note On (`0x9n`): starts a note on `channel` (`0..=15`).
@@ -207,28 +217,52 @@ pub enum MidiMessage {
     /// original wire event for lossless round-tripping; use [`MidiMessage::is_note_on`]
     /// and [`MidiMessage::is_note_off`] for musical semantics.
     NoteOn {
+        /// MIDI channel (`0..=15`).
         channel: u8,
+        /// MIDI note number (`0..=127`).
         note: u8,
+        /// Attack velocity (`0..=127`; `0` means note-off).
         velocity: u8,
     },
     /// Polyphonic Key Pressure / Aftertouch (`0xAn`).
     PolyphonicKeyPressure {
+        /// MIDI channel (`0..=15`).
         channel: u8,
+        /// MIDI note number (`0..=127`).
         note: u8,
+        /// Pressure amount (`0..=127`).
         pressure: u8,
     },
     /// Control Change (`0xBn`).
     ControlChange {
+        /// MIDI channel (`0..=15`).
         channel: u8,
+        /// Controller number (`0..=127`; see [`crate::gm::cc`]).
         controller: u8,
+        /// Controller value (`0..=127`).
         value: u8,
     },
     /// Program Change (`0xCn`).
-    ProgramChange { channel: u8, program: u8 },
+    ProgramChange {
+        /// MIDI channel (`0..=15`).
+        channel: u8,
+        /// Program / patch number (`0..=127`; see [`crate::gm::program`]).
+        program: u8,
+    },
     /// Channel Pressure / Aftertouch (`0xDn`).
-    ChannelPressure { channel: u8, pressure: u8 },
+    ChannelPressure {
+        /// MIDI channel (`0..=15`).
+        channel: u8,
+        /// Channel-wide pressure amount (`0..=127`).
+        pressure: u8,
+    },
     /// Pitch Bend Change (`0xEn`), centered at `0` with valid range `-8192..=8191`.
-    PitchBend { channel: u8, value: i16 },
+    PitchBend {
+        /// MIDI channel (`0..=15`).
+        channel: u8,
+        /// Signed 14-bit pitch bend value (`-8192..=8191`, center `0`).
+        value: i16,
+    },
     /// System Exclusive event (`0xF0 <len> <data>`).
     ///
     /// The payload excludes the leading `0xF0` status byte and typically ends with `0xF7`.
@@ -310,9 +344,13 @@ impl TimeSignature {
 pub struct SmpteOffset {
     /// Encoded frame rate (top 2 bits) and hour (low 5 bits) byte.
     pub hours: u8,
+    /// Minutes (`0..=59`).
     pub minutes: u8,
+    /// Seconds (`0..=59`).
     pub seconds: u8,
+    /// Frames within the second.
     pub frames: u8,
+    /// Sub-frame hundredths (`0..=99`).
     pub fractional_frames: u8,
 }
 
@@ -365,7 +403,12 @@ pub enum MetaEvent {
     /// Sequencer-Specific metadata (`0x7F`).
     SequencerSpecific(Vec<u8>),
     /// Any non-standard or unrecognized meta event preserved losslessly.
-    Unknown { meta_type: u8, data: Vec<u8> },
+    Unknown {
+        /// Raw meta event type byte (`0x00..=0x7F`).
+        meta_type: u8,
+        /// Raw meta event payload bytes.
+        data: Vec<u8>,
+    },
 }
 
 impl MetaEvent {

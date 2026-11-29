@@ -1,46 +1,70 @@
-//! A zero-dependency Rust library for reading and writing Standard MIDI Files (SMF 1.0).
+//! A zero-dependency Rust library for reading, writing, and composing Standard MIDI Files (SMF 0/1/2).
 //!
 //! # Quick Start
 //!
-//! ## Reading a MIDI file
+//! ## Reading and inspecting a MIDI file
 //!
 //! ```no_run
-//! use midi_oxidizer::MidiFile;
+//! use midi_oxide::MidiFile;
 //!
 //! let midi = MidiFile::from_file("samples/bachinv1.mid")?;
-//! println!("Format: {:?}, tracks: {}", midi.header.format, midi.num_tracks());
-//! # Ok::<(), midi_oxidizer::MidiError>(())
+//! println!(
+//!     "Format: {:?}, tracks: {}, duration: {:.2}s",
+//!     midi.header.format,
+//!     midi.num_tracks(),
+//!     midi.duration_seconds()
+//! );
+//! let notes = midi.tracks[0].extract_notes();
+//! println!("Extracted {} notes", notes.len());
+//! # Ok::<(), midi_oxide::MidiError>(())
 //! ```
 //!
-//! ## Creating and writing a MIDI file
+//! ## Composing and writing a MIDI file
 //!
 //! ```
-//! use midi_oxidizer::{
-//!     Format, MetaEvent, MidiFile, MidiMessage, MidiTrack, TimeDivision, TimeSignature,
+//! use midi_oxide::{
+//!     gm, pitch, BeatGrid, Chord, Format, MidiFile, TimeDivision, TrackBuilder,
 //! };
 //!
+//! let grid = BeatGrid::new(480);
+//! let mut builder = TrackBuilder::new();
+//! builder
+//!     .name("Piano")
+//!     .tempo(120.0)?
+//!     .time_signature(4, 4)?
+//!     .program(gm::program::ACOUSTIC_GRAND_PIANO)
+//!     .note(pitch::parse("C4")?, grid.quarter())
+//!     .note(pitch::parse("E4")?, grid.quarter())
+//!     .chord(&Chord::Major.notes(pitch::MIDDLE_C), grid.half());
+//!
 //! let mut midi = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
-//! let mut track = MidiTrack::new();
-//! track.push(0, MidiMessage::Meta(MetaEvent::TrackName("Lead".into())));
-//! track.push(0, MidiMessage::Meta(MetaEvent::tempo_from_bpm(120.0)?));
-//! track.push(0, MidiMessage::Meta(MetaEvent::TimeSignature(TimeSignature::new(4, 4)?)));
-//! track.push(0, MidiMessage::NoteOn { channel: 0, note: 60, velocity: 100 });
-//! track.push(480, MidiMessage::NoteOff { channel: 0, note: 60, velocity: 64 });
-//! midi.add_track(track);
+//! midi.add_track(builder.build());
 //!
 //! let bytes = midi.to_bytes()?;
 //! let reparsed = MidiFile::from_bytes(&bytes)?;
-//! assert_eq!(reparsed.header, midi.header);
-//! # Ok::<(), midi_oxidizer::MidiError>(())
+//! assert_eq!(reparsed, midi);
+//! # Ok::<(), midi_oxide::MidiError>(())
 //! ```
 
+#![warn(missing_docs)]
+
+pub mod builder;
 pub mod error;
+pub mod gm;
+pub mod note;
+pub mod pitch;
 pub mod reader;
+pub mod timing;
+pub mod transform;
 pub mod types;
 pub mod vlq;
 pub mod writer;
 
+pub use builder::TrackBuilder;
 pub use error::{MidiError, Result};
+pub use note::Note;
+pub use pitch::{Chord, PitchClass, Scale};
+pub use timing::{BeatGrid, TempoChange, TempoMap, DEFAULT_TEMPO_US};
 pub use types::{
     Format, KeySignature, MetaEvent, MidiEvent, MidiFile, MidiHeader, MidiMessage, MidiTrack,
     SmpteOffset, TimeDivision, TimeSignature,

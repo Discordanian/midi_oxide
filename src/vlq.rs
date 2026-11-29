@@ -1,3 +1,5 @@
+//! Standard MIDI File variable-length quantity (VLQ) encoding and decoding.
+
 use std::io::{Read, Write};
 
 use crate::error::{MidiError, Result};

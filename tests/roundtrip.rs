@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use midi_oxidizer::{
+use midi_oxide::{
     Format, KeySignature, MetaEvent, MidiError, MidiEvent, MidiFile, MidiMessage, MidiTrack,
     SmpteOffset, TimeDivision, TimeSignature, WriteOptions,
 };
@@ -40,8 +40,7 @@ fn parse_and_roundtrip_bachinv1() {
         compact.len(),
         bytes.len()
     );
-    let reparsed_compact =
-        MidiFile::from_bytes(&compact).expect("should reparse compact bachinv1");
+    let reparsed_compact = MidiFile::from_bytes(&compact).expect("should reparse compact bachinv1");
     assert_eq!(reparsed_compact, original);
 }
 
@@ -217,10 +216,7 @@ fn roundtrip_all_message_and_meta_variants() {
     );
 
     // SysEx & Escape events.
-    track.push(
-        110,
-        MidiMessage::SysEx(vec![0x7E, 0x7F, 0x09, 0x01, 0xF7]),
-    );
+    track.push(110, MidiMessage::SysEx(vec![0x7E, 0x7F, 0x09, 0x01, 0xF7]));
     track.push(120, MidiMessage::Escape(vec![0x01, 0x02, 0xF7]));
     track.push(240, MidiMessage::Meta(MetaEvent::EndOfTrack));
 
@@ -231,7 +227,10 @@ fn roundtrip_all_message_and_meta_variants() {
             .to_bytes_with_options(WriteOptions::new().running_status(running_status))
             .expect("serialization should succeed");
         let parsed = MidiFile::from_bytes(&bytes).expect("deserialization should succeed");
-        assert_eq!(parsed, midi, "mismatch with running_status={running_status}");
+        assert_eq!(
+            parsed, midi,
+            "mismatch with running_status={running_status}"
+        );
     }
 }
 
@@ -419,7 +418,7 @@ fn helper_methods_and_file_io_roundtrip() {
     track.push(0, MidiMessage::Meta(MetaEvent::EndOfTrack));
     midi.add_track(track);
 
-    let tmp_path = std::env::temp_dir().join("midi_oxidizer_roundtrip_test.mid");
+    let tmp_path = std::env::temp_dir().join("midi_oxide_roundtrip_test.mid");
     midi.to_file(&tmp_path).expect("should write MIDI file");
     let loaded = MidiFile::from_file(&tmp_path).expect("should read written MIDI file");
     let _ = std::fs::remove_file(&tmp_path);

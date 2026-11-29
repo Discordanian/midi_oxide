@@ -1,3 +1,5 @@
+//! Standard MIDI File binary reader (parser).
+
 use std::fs::File;
 use std::io::{self, BufReader, Cursor, Read};
 use std::path::Path;
@@ -249,8 +251,7 @@ fn parse_meta_event(meta_type: u8, data: Vec<u8>) -> Result<MetaEvent> {
         }
         0x51 => {
             require_len("SetTempo", &data, 3)?;
-            let tempo =
-                (u32::from(data[0]) << 16) | (u32::from(data[1]) << 8) | u32::from(data[2]);
+            let tempo = (u32::from(data[0]) << 16) | (u32::from(data[1]) << 8) | u32::from(data[2]);
             Ok(MetaEvent::SetTempo(tempo))
         }
         0x54 => {

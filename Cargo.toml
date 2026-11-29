@@ -1,8 +1,19 @@
 [package]
-name = "midi_oxidizer"
+name = "midi_oxide"
 version = "0.1.0"
 edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+description = "Zero-dependency Rust library for reading, writing, and composing Standard MIDI Files (SMF 0/1/2)"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Discordanian/midi_oxide"
+readme = "README.md"
+keywords = ["midi", "smf", "audio", "music", "composition"]
+categories = ["multimedia::audio", "multimedia::encoding", "parser-implementations"]
+include = [
+    "src/**/*.rs",
+    "Cargo.toml",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+]
 
 [dependencies]

@@ -1,3 +1,5 @@
+//! Error types for MIDI parsing, validation, and serialization.
+
 use std::fmt;
 use std::io;
 
@@ -15,9 +17,13 @@ pub enum MidiError {
     InvalidVlq,
     /// A field value is out of the valid MIDI range for serialization.
     ValueOutOfRange {
+        /// Name of the field that failed range validation.
         field: &'static str,
+        /// The offending value.
         value: i64,
+        /// Minimum allowed value (inclusive).
         min: i64,
+        /// Maximum allowed value (inclusive).
         max: i64,
     },
     /// The input ended unexpectedly before a complete chunk or event was read.
@@ -29,7 +35,9 @@ impl fmt::Display for MidiError {
         match self {
             MidiError::Io(err) => write!(f, "I/O error: {err}"),
             MidiError::InvalidFormat(msg) => write!(f, "invalid MIDI format: {msg}"),
-            MidiError::InvalidVlq => write!(f, "invalid variable-length quantity (exceeds 4 bytes)"),
+            MidiError::InvalidVlq => {
+                write!(f, "invalid variable-length quantity (exceeds 4 bytes)")
+            }
             MidiError::ValueOutOfRange {
                 field,
                 value,

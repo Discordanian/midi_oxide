@@ -1,3 +1,5 @@
+//! Standard MIDI File binary writer (serializer) and [`WriteOptions`].
+
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -73,11 +75,7 @@ impl MidiFile {
     }
 
     /// Writes this MIDI file to any [`Write`] stream using custom [`WriteOptions`].
-    pub fn write_with_options<W: Write>(
-        &self,
-        mut writer: W,
-        options: WriteOptions,
-    ) -> Result<()> {
+    pub fn write_with_options<W: Write>(&self, mut writer: W, options: WriteOptions) -> Result<()> {
         if self.header.format == Format::SingleTrack && self.tracks.len() > 1 {
             return Err(MidiError::InvalidFormat(format!(
                 "SMF Format 0 (SingleTrack) supports at most 1 track, got {}",
@@ -85,12 +83,13 @@ impl MidiFile {
             )));
         }
 
-        let num_tracks = u16::try_from(self.tracks.len()).map_err(|_| MidiError::ValueOutOfRange {
-            field: "num_tracks",
-            value: self.tracks.len() as i64,
-            min: 0,
-            max: i64::from(u16::MAX),
-        })?;
+        let num_tracks =
+            u16::try_from(self.tracks.len()).map_err(|_| MidiError::ValueOutOfRange {
+                field: "num_tracks",
+                value: self.tracks.len() as i64,
+                min: 0,
+                max: i64::from(u16::MAX),
+            })?;
 
         let division_raw = self.header.time_division.to_raw()?;
 
@@ -104,14 +103,13 @@ impl MidiFile {
         // Write each MTrk chunk.
         for track in &self.tracks {
             let track_bytes = encode_track(track, options)?;
-            let track_len = u32::try_from(track_bytes.len()).map_err(|_| {
-                MidiError::ValueOutOfRange {
+            let track_len =
+                u32::try_from(track_bytes.len()).map_err(|_| MidiError::ValueOutOfRange {
                     field: "MTrk length",
                     value: track_bytes.len() as i64,
                     min: 0,
                     max: i64::from(u32::MAX),
-                }
-            })?;
+                })?;
 
             writer.write_all(b"MTrk")?;
             writer.write_all(&track_len.to_be_bytes())?;
@@ -128,7 +126,12 @@ fn encode_track(track: &MidiTrack, options: WriteOptions) -> Result<Vec<u8>> {
 
     for event in &track.events {
         write_vlq(&mut buf, event.delta_time)?;
-        encode_message(&mut buf, &event.message, options.running_status, &mut running_status)?;
+        encode_message(
+            &mut buf,
+            &event.message,
+            options.running_status,
+            &mut running_status,
+        )?;
     }
 
     if options.auto_end_of_track && !track.has_end_of_track() {
