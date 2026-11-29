@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::PathBuf;
 
 use midi_oxide::{
@@ -5,70 +6,99 @@ use midi_oxide::{
     SmpteOffset, TimeDivision, TimeSignature, WriteOptions,
 };
 
-fn sample_path(name: &str) -> PathBuf {
+fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("samples")
-        .join(name)
+        .join("tests")
+        .join("fixtures")
+}
+
+fn fixture_path(name: &str) -> PathBuf {
+    fixtures_dir().join(name)
 }
 
 #[test]
-fn parse_and_roundtrip_bachinv1() {
-    let original = MidiFile::from_file(sample_path("bachinv1.mid"))
-        .expect("should parse samples/bachinv1.mid");
+fn parse_and_roundtrip_all_cc0_and_public_domain_fixtures() {
+    let mut midi_paths: Vec<PathBuf> = fs::read_dir(fixtures_dir())
+        .expect("tests/fixtures directory should exist")
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.extension().and_then(|s| s.to_str()) == Some("mid"))
+        .collect();
+    midi_paths.sort();
 
-    assert_eq!(original.header.format, Format::SingleTrack);
-    assert_eq!(original.num_tracks(), 1);
-    assert_eq!(
-        original.header.time_division,
-        TimeDivision::TicksPerQuarterNote(96)
-    );
-    assert!(!original.tracks[0].events.is_empty());
-    assert!(original.tracks[0].has_end_of_track());
-
-    // Round-trip without running status.
-    let bytes = original.to_bytes().expect("should serialize bachinv1");
-    let reparsed = MidiFile::from_bytes(&bytes).expect("should reparse bachinv1");
-    assert_eq!(reparsed, original);
-
-    // Round-trip with running status enabled (should be smaller and structurally identical).
-    let compact = original
-        .to_bytes_with_options(WriteOptions::new().running_status(true))
-        .expect("should serialize bachinv1 with running status");
     assert!(
-        compact.len() < bytes.len(),
-        "running status output ({}) should be smaller than explicit status ({})",
-        compact.len(),
-        bytes.len()
+        midi_paths.len() >= 8,
+        "expected at least 8 verified CC0/PD fixture files, found {}",
+        midi_paths.len()
     );
-    let reparsed_compact = MidiFile::from_bytes(&compact).expect("should reparse compact bachinv1");
-    assert_eq!(reparsed_compact, original);
+
+    for path in midi_paths {
+        let label = path.file_name().unwrap().to_string_lossy().into_owned();
+        let original =
+            MidiFile::from_file(&path).unwrap_or_else(|e| panic!("failed to parse {label}: {e}"));
+
+        assert!(original.num_tracks() > 0, "{label} should have tracks");
+        for (i, track) in original.tracks.iter().enumerate() {
+            assert!(
+                track.has_end_of_track(),
+                "{label} track {i} should end with EndOfTrack"
+            );
+        }
+
+        // Round-trip without running status.
+        let bytes = original
+            .to_bytes()
+            .unwrap_or_else(|e| panic!("failed to serialize {label}: {e}"));
+        let reparsed = MidiFile::from_bytes(&bytes)
+            .unwrap_or_else(|e| panic!("failed to reparse {label}: {e}"));
+        assert_eq!(reparsed, original, "round-trip mismatch for {label}");
+
+        // Round-trip with running status enabled.
+        let compact = original
+            .to_bytes_with_options(WriteOptions::new().running_status(true))
+            .unwrap_or_else(|e| panic!("failed to compact-serialize {label}: {e}"));
+        assert!(
+            compact.len() <= bytes.len(),
+            "{label}: running status output ({}) should not exceed explicit status ({})",
+            compact.len(),
+            bytes.len()
+        );
+        let reparsed_compact = MidiFile::from_bytes(&compact)
+            .unwrap_or_else(|e| panic!("failed to reparse compact {label}: {e}"));
+        assert_eq!(
+            reparsed_compact, original,
+            "compact round-trip mismatch for {label}"
+        );
+    }
 }
 
 #[test]
-fn parse_and_roundtrip_just_another_day() {
-    let original = MidiFile::from_file(sample_path("JustAnotherDay.mid"))
-        .expect("should parse samples/JustAnotherDay.mid");
-
-    assert_eq!(original.header.format, Format::MultiTrack);
-    assert_eq!(original.num_tracks(), 12);
+fn verify_specific_fixture_headers() {
+    let sinfonia = MidiFile::from_file(fixture_path("bach-sinfonia-bwv801.mid"))
+        .expect("should parse bach-sinfonia-bwv801.mid");
+    assert_eq!(sinfonia.header.format, Format::MultiTrack);
+    assert_eq!(sinfonia.num_tracks(), 3);
     assert_eq!(
-        original.header.time_division,
-        TimeDivision::TicksPerQuarterNote(192)
+        sinfonia.header.time_division,
+        TimeDivision::TicksPerQuarterNote(384)
     );
 
-    let bytes = original
-        .to_bytes()
-        .expect("should serialize JustAnotherDay");
-    let reparsed = MidiFile::from_bytes(&bytes).expect("should reparse JustAnotherDay");
-    assert_eq!(reparsed, original);
+    let prelude = MidiFile::from_file(fixture_path("bach-wtc1-prelude1-opening.mid"))
+        .expect("should parse bach-wtc1-prelude1-opening.mid");
+    assert_eq!(prelude.header.format, Format::MultiTrack);
+    assert_eq!(prelude.num_tracks(), 2);
+    assert_eq!(
+        prelude.header.time_division,
+        TimeDivision::TicksPerQuarterNote(256)
+    );
 
-    let compact = original
-        .to_bytes_with_options(WriteOptions::new().running_status(true))
-        .expect("should serialize JustAnotherDay with running status");
-    assert!(compact.len() < bytes.len());
-    let reparsed_compact =
-        MidiFile::from_bytes(&compact).expect("should reparse compact JustAnotherDay");
-    assert_eq!(reparsed_compact, original);
+    let sitar =
+        MidiFile::from_file(fixture_path("sitar-jam.mid")).expect("should parse sitar-jam.mid");
+    assert_eq!(sitar.header.format, Format::MultiTrack);
+    assert_eq!(sitar.num_tracks(), 8);
+    assert_eq!(
+        sitar.header.time_division,
+        TimeDivision::TicksPerQuarterNote(960)
+    );
 }
 
 #[test]

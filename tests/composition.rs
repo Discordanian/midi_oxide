@@ -6,9 +6,10 @@ use midi_oxide::{
     Note, PitchClass, Scale, TempoMap, TimeDivision, TrackBuilder,
 };
 
-fn sample_path(name: &str) -> PathBuf {
+fn fixture_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("samples")
+        .join("tests")
+        .join("fixtures")
         .join(name)
 }
 
@@ -217,8 +218,8 @@ fn transpose_skips_drums_and_quantize_snaps_to_grid() {
 
 #[test]
 fn format_0_and_format_1_conversions_preserve_musical_content() {
-    // Load real 12-track Format 1 file, merge to Format 0, verify serialized bytes parse & notes match.
-    let original = MidiFile::from_file(sample_path("JustAnotherDay.mid")).unwrap();
+    // Load multi-track CC0 Format 1 file, merge to Format 0, verify serialized bytes parse & notes match.
+    let original = MidiFile::from_file(fixture_path("frantic-boss-battle.mid")).unwrap();
     let original_notes: Vec<Note> = {
         let mut all: Vec<Note> = original
             .tracks
@@ -228,6 +229,7 @@ fn format_0_and_format_1_conversions_preserve_musical_content() {
         all.sort_by_key(|n| (n.start_tick, n.channel, n.note, n.duration_ticks));
         all
     };
+    assert!(!original_notes.is_empty());
 
     let format0 = original.to_format_0();
     assert_eq!(format0.header.format, Format::SingleTrack);
@@ -260,13 +262,17 @@ fn format_0_and_format_1_conversions_preserve_musical_content() {
 }
 
 #[test]
-fn sample_bachinv1_timing_and_notes() {
-    let bach = MidiFile::from_file(sample_path("bachinv1.mid")).unwrap();
-    let notes = bach.tracks[0].extract_notes();
+fn public_domain_bach_timing_and_notes() {
+    let bach = MidiFile::from_file(fixture_path("bach-sinfonia-bwv801.mid")).unwrap();
+    let notes: Vec<Note> = bach
+        .tracks
+        .iter()
+        .flat_map(MidiTrack::extract_notes)
+        .collect();
     assert!(!notes.is_empty());
     assert!(bach.duration_seconds() > 10.0);
-    assert!(bach.tracks[0]
+    assert!(bach.tracks.iter().all(|t| t
         .events
         .iter()
-        .any(|e| matches!(e.message, MidiMessage::Meta(MetaEvent::EndOfTrack))));
+        .any(|e| matches!(e.message, MidiMessage::Meta(MetaEvent::EndOfTrack)))));
 }

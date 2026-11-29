@@ -7,7 +7,7 @@
 //! ```no_run
 //! use midi_oxide::MidiFile;
 //!
-//! let midi = MidiFile::from_file("samples/bachinv1.mid")?;
+//! let midi = MidiFile::from_file("tests/fixtures/bach-sinfonia-bwv801.mid")?;
 //! println!(
 //!     "Format: {:?}, tracks: {}, duration: {:.2}s",
 //!     midi.header.format,
