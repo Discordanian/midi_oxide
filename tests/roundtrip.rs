@@ -1,0 +1,437 @@
+use std::path::PathBuf;
+
+use midi_oxidizer::{
+    Format, KeySignature, MetaEvent, MidiError, MidiEvent, MidiFile, MidiMessage, MidiTrack,
+    SmpteOffset, TimeDivision, TimeSignature, WriteOptions,
+};
+
+fn sample_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("samples")
+        .join(name)
+}
+
+#[test]
+fn parse_and_roundtrip_bachinv1() {
+    let original = MidiFile::from_file(sample_path("bachinv1.mid"))
+        .expect("should parse samples/bachinv1.mid");
+
+    assert_eq!(original.header.format, Format::SingleTrack);
+    assert_eq!(original.num_tracks(), 1);
+    assert_eq!(
+        original.header.time_division,
+        TimeDivision::TicksPerQuarterNote(96)
+    );
+    assert!(!original.tracks[0].events.is_empty());
+    assert!(original.tracks[0].has_end_of_track());
+
+    // Round-trip without running status.
+    let bytes = original.to_bytes().expect("should serialize bachinv1");
+    let reparsed = MidiFile::from_bytes(&bytes).expect("should reparse bachinv1");
+    assert_eq!(reparsed, original);
+
+    // Round-trip with running status enabled (should be smaller and structurally identical).
+    let compact = original
+        .to_bytes_with_options(WriteOptions::new().running_status(true))
+        .expect("should serialize bachinv1 with running status");
+    assert!(
+        compact.len() < bytes.len(),
+        "running status output ({}) should be smaller than explicit status ({})",
+        compact.len(),
+        bytes.len()
+    );
+    let reparsed_compact =
+        MidiFile::from_bytes(&compact).expect("should reparse compact bachinv1");
+    assert_eq!(reparsed_compact, original);
+}
+
+#[test]
+fn parse_and_roundtrip_just_another_day() {
+    let original = MidiFile::from_file(sample_path("JustAnotherDay.mid"))
+        .expect("should parse samples/JustAnotherDay.mid");
+
+    assert_eq!(original.header.format, Format::MultiTrack);
+    assert_eq!(original.num_tracks(), 12);
+    assert_eq!(
+        original.header.time_division,
+        TimeDivision::TicksPerQuarterNote(192)
+    );
+
+    let bytes = original
+        .to_bytes()
+        .expect("should serialize JustAnotherDay");
+    let reparsed = MidiFile::from_bytes(&bytes).expect("should reparse JustAnotherDay");
+    assert_eq!(reparsed, original);
+
+    let compact = original
+        .to_bytes_with_options(WriteOptions::new().running_status(true))
+        .expect("should serialize JustAnotherDay with running status");
+    assert!(compact.len() < bytes.len());
+    let reparsed_compact =
+        MidiFile::from_bytes(&compact).expect("should reparse compact JustAnotherDay");
+    assert_eq!(reparsed_compact, original);
+}
+
+#[test]
+fn roundtrip_all_message_and_meta_variants() {
+    let mut midi = MidiFile::new(
+        Format::SequentialTracks,
+        TimeDivision::Smpte {
+            frames_per_second: 25,
+            ticks_per_frame: 40,
+        },
+    );
+
+    let mut track = MidiTrack::new();
+    track.push(0, MidiMessage::Meta(MetaEvent::SequenceNumber(None)));
+    track.push(0, MidiMessage::Meta(MetaEvent::SequenceNumber(Some(42))));
+    track.push(0, MidiMessage::Meta(MetaEvent::Text("hello".into())));
+    track.push(0, MidiMessage::Meta(MetaEvent::Copyright("2026".into())));
+    track.push(0, MidiMessage::Meta(MetaEvent::TrackName("All".into())));
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::InstrumentName("Synth".into())),
+    );
+    track.push(0, MidiMessage::Meta(MetaEvent::Lyrics("la".into())));
+    track.push(0, MidiMessage::Meta(MetaEvent::Marker("Chorus".into())));
+    track.push(0, MidiMessage::Meta(MetaEvent::CuePoint("Drop".into())));
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::ProgramName("Grand Piano".into())),
+    );
+    track.push(0, MidiMessage::Meta(MetaEvent::DeviceName("Port A".into())));
+    track.push(0, MidiMessage::Meta(MetaEvent::ChannelPrefix(3)));
+    track.push(0, MidiMessage::Meta(MetaEvent::MidiPort(1)));
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::tempo_from_bpm(125.0).unwrap()),
+    );
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::SmpteOffset(SmpteOffset {
+            hours: 0x21,
+            minutes: 2,
+            seconds: 3,
+            frames: 4,
+            fractional_frames: 5,
+        })),
+    );
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::TimeSignature(TimeSignature::new(6, 8).unwrap())),
+    );
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::KeySignature(KeySignature {
+            sharps_flats: -3,
+            is_minor: true,
+        })),
+    );
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::SequencerSpecific(vec![0x01, 0x02, 0x03])),
+    );
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::Unknown {
+            meta_type: 0x60,
+            data: vec![0xDE, 0xAD],
+        }),
+    );
+
+    // Channel voice messages across channels & boundary values.
+    track.push(
+        10,
+        MidiMessage::NoteOn {
+            channel: 0,
+            note: 60,
+            velocity: 100,
+        },
+    );
+    track.push(
+        20,
+        MidiMessage::NoteOn {
+            channel: 0,
+            note: 64,
+            velocity: 0,
+        },
+    );
+    track.push(
+        30,
+        MidiMessage::NoteOff {
+            channel: 15,
+            note: 127,
+            velocity: 64,
+        },
+    );
+    track.push(
+        40,
+        MidiMessage::PolyphonicKeyPressure {
+            channel: 2,
+            note: 60,
+            pressure: 80,
+        },
+    );
+    track.push(
+        50,
+        MidiMessage::ControlChange {
+            channel: 4,
+            controller: 64,
+            value: 127,
+        },
+    );
+    track.push(
+        60,
+        MidiMessage::ProgramChange {
+            channel: 5,
+            program: 12,
+        },
+    );
+    track.push(
+        70,
+        MidiMessage::ChannelPressure {
+            channel: 6,
+            pressure: 90,
+        },
+    );
+    track.push(
+        80,
+        MidiMessage::PitchBend {
+            channel: 7,
+            value: -8192,
+        },
+    );
+    track.push(
+        90,
+        MidiMessage::PitchBend {
+            channel: 7,
+            value: 0,
+        },
+    );
+    track.push(
+        100,
+        MidiMessage::PitchBend {
+            channel: 7,
+            value: 8191,
+        },
+    );
+
+    // SysEx & Escape events.
+    track.push(
+        110,
+        MidiMessage::SysEx(vec![0x7E, 0x7F, 0x09, 0x01, 0xF7]),
+    );
+    track.push(120, MidiMessage::Escape(vec![0x01, 0x02, 0xF7]));
+    track.push(240, MidiMessage::Meta(MetaEvent::EndOfTrack));
+
+    midi.add_track(track);
+
+    for running_status in [false, true] {
+        let bytes = midi
+            .to_bytes_with_options(WriteOptions::new().running_status(running_status))
+            .expect("serialization should succeed");
+        let parsed = MidiFile::from_bytes(&bytes).expect("deserialization should succeed");
+        assert_eq!(parsed, midi, "mismatch with running_status={running_status}");
+    }
+}
+
+#[test]
+fn auto_appends_end_of_track_by_default() {
+    let mut midi = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut track = MidiTrack::new();
+    track.push(
+        0,
+        MidiMessage::NoteOn {
+            channel: 0,
+            note: 60,
+            velocity: 100,
+        },
+    );
+    midi.add_track(track);
+
+    let bytes = midi.to_bytes().unwrap();
+    let parsed = MidiFile::from_bytes(&bytes).unwrap();
+    assert_eq!(parsed.tracks[0].events.len(), 2);
+    assert_eq!(
+        parsed.tracks[0].events[1],
+        MidiEvent::new(0, MidiMessage::Meta(MetaEvent::EndOfTrack))
+    );
+}
+
+#[test]
+fn skips_unknown_chunks_and_extended_header() {
+    let mut raw = Vec::new();
+    // MThd with length 8 (2 extra bytes beyond standard 6).
+    raw.extend_from_slice(b"MThd");
+    raw.extend_from_slice(&8u32.to_be_bytes());
+    raw.extend_from_slice(&1u16.to_be_bytes()); // format 1
+    raw.extend_from_slice(&1u16.to_be_bytes()); // 1 track
+    raw.extend_from_slice(&480u16.to_be_bytes()); // 480 TPQN
+    raw.extend_from_slice(&[0xAA, 0xBB]); // extra header bytes
+
+    // Unknown chunk before the track.
+    raw.extend_from_slice(b"JUNK");
+    raw.extend_from_slice(&4u32.to_be_bytes());
+    raw.extend_from_slice(&[1, 2, 3, 4]);
+
+    // Valid MTrk chunk.
+    raw.extend_from_slice(b"MTrk");
+    raw.extend_from_slice(&4u32.to_be_bytes());
+    raw.extend_from_slice(&[0x00, 0xFF, 0x2F, 0x00]);
+
+    let parsed = MidiFile::from_bytes(&raw).expect("should skip extended header and unknown chunk");
+    assert_eq!(parsed.header.format, Format::MultiTrack);
+    assert_eq!(parsed.num_tracks(), 1);
+    assert!(parsed.tracks[0].has_end_of_track());
+}
+
+#[test]
+fn meta_event_cancels_running_status() {
+    let mut raw = Vec::new();
+    raw.extend_from_slice(b"MThd");
+    raw.extend_from_slice(&6u32.to_be_bytes());
+    raw.extend_from_slice(&0u16.to_be_bytes());
+    raw.extend_from_slice(&1u16.to_be_bytes());
+    raw.extend_from_slice(&96u16.to_be_bytes());
+
+    // Track: NoteOn (sets running status 0x90), then Meta Text (cancels it), then bare data byte.
+    let track_payload: &[u8] = &[
+        0x00, 0x90, 0x3C, 0x40, // NoteOn ch 0
+        0x00, 0xFF, 0x01, 0x01, b'x', // Meta Text
+        0x00, 0x3C, 0x00, // Invalid: running status was cancelled by meta event
+    ];
+    raw.extend_from_slice(b"MTrk");
+    raw.extend_from_slice(&(track_payload.len() as u32).to_be_bytes());
+    raw.extend_from_slice(track_payload);
+
+    assert!(matches!(
+        MidiFile::from_bytes(&raw),
+        Err(MidiError::InvalidFormat(_))
+    ));
+}
+
+#[test]
+fn writer_validates_field_ranges_and_format_constraints() {
+    // Format 0 with 2 tracks should be rejected.
+    let mut fmt0 = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    fmt0.add_track(MidiTrack::new());
+    fmt0.add_track(MidiTrack::new());
+    assert!(matches!(fmt0.to_bytes(), Err(MidiError::InvalidFormat(_))));
+
+    // Channel > 15.
+    let mut bad_ch = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut t = MidiTrack::new();
+    t.push(
+        0,
+        MidiMessage::NoteOn {
+            channel: 16,
+            note: 60,
+            velocity: 100,
+        },
+    );
+    bad_ch.add_track(t);
+    assert!(matches!(
+        bad_ch.to_bytes(),
+        Err(MidiError::ValueOutOfRange {
+            field: "channel",
+            ..
+        })
+    ));
+
+    // Note > 127.
+    let mut bad_note = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut t = MidiTrack::new();
+    t.push(
+        0,
+        MidiMessage::NoteOn {
+            channel: 0,
+            note: 128,
+            velocity: 100,
+        },
+    );
+    bad_note.add_track(t);
+    assert!(matches!(
+        bad_note.to_bytes(),
+        Err(MidiError::ValueOutOfRange { field: "note", .. })
+    ));
+
+    // PitchBend out of range.
+    let mut bad_bend = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut t = MidiTrack::new();
+    t.push(
+        0,
+        MidiMessage::PitchBend {
+            channel: 0,
+            value: 8192,
+        },
+    );
+    bad_bend.add_track(t);
+    assert!(matches!(
+        bad_bend.to_bytes(),
+        Err(MidiError::ValueOutOfRange {
+            field: "pitch_bend",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn helper_methods_and_file_io_roundtrip() {
+    let note_on = MidiMessage::NoteOn {
+        channel: 2,
+        note: 60,
+        velocity: 90,
+    };
+    let note_on_zero = MidiMessage::NoteOn {
+        channel: 2,
+        note: 60,
+        velocity: 0,
+    };
+    let note_off = MidiMessage::NoteOff {
+        channel: 2,
+        note: 60,
+        velocity: 64,
+    };
+
+    assert_eq!(note_on.channel(), Some(2));
+    assert!(note_on.is_note_on());
+    assert!(!note_on.is_note_off());
+
+    assert!(!note_on_zero.is_note_on());
+    assert!(note_on_zero.is_note_off());
+
+    assert!(!note_off.is_note_on());
+    assert!(note_off.is_note_off());
+
+    let ts = TimeSignature::new(3, 4).unwrap();
+    assert_eq!(ts.denominator(), Some(4));
+    assert!(TimeSignature::new(3, 3).is_err());
+
+    let tempo = MetaEvent::tempo_from_bpm(120.0).unwrap();
+    assert_eq!(tempo, MetaEvent::SetTempo(500_000));
+    assert!((MetaEvent::bpm_from_tempo(500_000) - 120.0).abs() < 1e-9);
+
+    // File I/O round-trip.
+    let mut midi = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut track = MidiTrack::new();
+    track.push(0, note_on);
+    track.push(480, note_off);
+    track.push(0, MidiMessage::Meta(MetaEvent::EndOfTrack));
+    midi.add_track(track);
+
+    let tmp_path = std::env::temp_dir().join("midi_oxidizer_roundtrip_test.mid");
+    midi.to_file(&tmp_path).expect("should write MIDI file");
+    let loaded = MidiFile::from_file(&tmp_path).expect("should read written MIDI file");
+    let _ = std::fs::remove_file(&tmp_path);
+
+    assert_eq!(loaded, midi);
+}
+
+#[test]
+fn truncated_input_returns_unexpected_eof() {
+    let truncated = b"MThd\x00\x00\x00\x06\x00\x00";
+    assert!(matches!(
+        MidiFile::from_bytes(truncated),
+        Err(MidiError::UnexpectedEof(_))
+    ));
+}
