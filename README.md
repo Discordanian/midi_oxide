@@ -4,7 +4,7 @@ A zero-dependency Rust library for reading, writing, transforming, and composing
 
 ## Why `midi_oxide`?
 
-Most other MIDI libraries focus either on low-level, zero-copy wire parsing (leaving you to manage lifetimes against raw byte buffers and manually compute delta times, pair note-on/note-off events, and track tempo changes) or on basic file I/O without higher-level musical tooling.
+Most other MIDI libraries focus either on low-level, zero-copy wire parsing or on basic file I/O without higher-level musical tooling.
 
 If you need a crate with:
 
