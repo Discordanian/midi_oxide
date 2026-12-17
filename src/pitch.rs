@@ -26,20 +26,31 @@ const FLAT_NAMES: [&str; 12] = [
 ];
 
 /// One of the twelve chromatic pitch classes (`C` through `B`).
-/// Assigning semitone offset
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PitchClass {
+    /// C (semitone offset 0).
     C = 0,
+    /// C# / Db (semitone offset 1).
     Cs = 1,
+    /// D (semitone offset 2).
     D = 2,
+    /// D# / Eb (semitone offset 3).
     Ds = 3,
+    /// E (semitone offset 4).
     E = 4,
+    /// F (semitone offset 5).
     F = 5,
+    /// F# / Gb (semitone offset 6).
     Fs = 6,
+    /// G (semitone offset 7).
     G = 7,
+    /// G# / Ab (semitone offset 8).
     Gs = 8,
+    /// A (semitone offset 9).
     A = 9,
+    /// A# / Bb (semitone offset 10).
     As = 10,
+    /// B (semitone offset 11).
     B = 11,
 }
 
@@ -192,18 +203,31 @@ pub fn from_freq_hz(freq_hz: f64) -> Result<u8> {
 /// Common musical scales for generative composition and experimentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scale {
+    /// Major (Ionian) scale: `W-W-H-W-W-W-H`.
     Major,
+    /// Natural minor (Aeolian) scale: `W-H-W-W-H-W-W`.
     NaturalMinor,
+    /// Harmonic minor scale.
     HarmonicMinor,
+    /// Ascending melodic minor scale.
     MelodicMinor,
+    /// Major pentatonic scale.
     PentatonicMajor,
+    /// Minor pentatonic scale.
     PentatonicMinor,
+    /// Six-note blues scale.
     Blues,
+    /// Dorian mode.
     Dorian,
+    /// Phrygian mode.
     Phrygian,
+    /// Lydian mode.
     Lydian,
+    /// Mixolydian mode.
     Mixolydian,
+    /// Locrian mode.
     Locrian,
+    /// All 12 chromatic semitones.
     Chromatic,
 }
 
@@ -230,7 +254,7 @@ impl Scale {
     /// Generates MIDI note numbers for `octaves` octaves starting at `root` (including the
     /// closing octave root if it fits within `0..=127`).
     ///
-    /// Notes that would exceed `127` are skipped.
+    /// Notes that would exceed `127` are omitted.
     pub fn notes(self, root: u8, octaves: u8) -> Vec<u8> {
         if root > MAX_NOTE || octaves == 0 {
             return Vec::new();
@@ -260,17 +284,29 @@ impl Scale {
 /// Common chord qualities for building harmonies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Chord {
+    /// Major triad (`0, 4, 7`).
     Major,
+    /// Minor triad (`0, 3, 7`).
     Minor,
+    /// Diminished triad (`0, 3, 6`).
     Diminished,
+    /// Augmented triad (`0, 4, 8`).
     Augmented,
+    /// Suspended 2nd (`0, 2, 7`).
     Sus2,
+    /// Suspended 4th (`0, 5, 7`).
     Sus4,
+    /// Major 7th (`0, 4, 7, 11`).
     Major7,
+    /// Minor 7th (`0, 3, 7, 10`).
     Minor7,
+    /// Dominant 7th (`0, 4, 7, 10`).
     Dominant7,
+    /// Diminished 7th (`0, 3, 6, 9`).
     Diminished7,
+    /// Half-diminished 7th / m7b5 (`0, 3, 6, 10`).
     HalfDiminished7,
+    /// Power chord / fifth (`0, 7`).
     Power,
 }
 
@@ -295,7 +331,7 @@ impl Chord {
 
     /// Builds the MIDI notes of this chord in root position starting at `root`.
     ///
-    /// Notes exceeding `127` are skipped.
+    /// Notes exceeding `127` are omitted.
     pub fn notes(self, root: u8) -> Vec<u8> {
         if root > MAX_NOTE {
             return Vec::new();
@@ -312,7 +348,7 @@ impl Chord {
     /// Builds an inversion of this chord (`0` = root position, `1` = first inversion, etc.).
     ///
     /// Each inversion raises the lowest note by one octave (12 semitones). Notes exceeding
-    /// `127` are skipped.
+    /// `127` are omitted.
     pub fn inversion(self, root: u8, inversion: u8) -> Vec<u8> {
         let mut notes: Vec<u16> = self
             .intervals()
