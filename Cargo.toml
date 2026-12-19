@@ -1,6 +1,6 @@
 [package]
 name = "midi_oxide"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Zero-dependency Rust library for reading, writing, and composing Standard MIDI Files (SMF 0/1/2)"
 license = "MIT OR Apache-2.0"

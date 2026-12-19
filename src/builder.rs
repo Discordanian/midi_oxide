@@ -124,14 +124,21 @@ impl TrackBuilder {
 
     /// Inserts a [`MetaEvent::KeySignature`] at the current cursor position.
     pub fn key_signature(&mut self, sharps_flats: i8, is_minor: bool) -> &mut Self {
-        self.push_scheduled(
-            self.cursor,
-            MidiMessage::Meta(MetaEvent::KeySignature(KeySignature {
-                sharps_flats,
-                is_minor,
-            })),
-        );
+        self.meta(MetaEvent::KeySignature(KeySignature {
+            sharps_flats,
+            is_minor,
+        }))
+    }
+
+    /// Inserts an arbitrary [`MetaEvent`] at the current cursor position.
+    pub fn meta(&mut self, meta: MetaEvent) -> &mut Self {
+        self.push_scheduled(self.cursor, MidiMessage::Meta(meta));
         self
+    }
+
+    /// Inserts a [`MetaEvent::SequencerSpecific`] event at the current cursor position.
+    pub fn sequencer_specific(&mut self, data: impl Into<Vec<u8>>) -> &mut Self {
+        self.meta(MetaEvent::SequencerSpecific(data.into()))
     }
 
     /// Inserts a [`MidiMessage::ProgramChange`] on the active channel at the current cursor.

@@ -464,3 +464,162 @@ fn truncated_input_returns_unexpected_eof() {
         Err(MidiError::UnexpectedEof(_))
     ));
 }
+
+#[test]
+fn note_off_as_note_on_zero_and_running_status_compression() {
+    let mut midi = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut track = MidiTrack::with_capacity(10);
+    assert!(track.events.capacity() >= 10);
+
+    // Three zero-velocity NoteOff notes + one non-zero release velocity NoteOff.
+    for note in [60, 62, 64] {
+        track.push(
+            0,
+            MidiMessage::NoteOn {
+                channel: 0,
+                note,
+                velocity: 100,
+            },
+        );
+        track.push(
+            240,
+            MidiMessage::NoteOff {
+                channel: 0,
+                note,
+                velocity: 0,
+            },
+        );
+    }
+    track.push(
+        0,
+        MidiMessage::NoteOn {
+            channel: 0,
+            note: 67,
+            velocity: 100,
+        },
+    );
+    track.push(
+        240,
+        MidiMessage::NoteOff {
+            channel: 0,
+            note: 67,
+            velocity: 64,
+        },
+    );
+    track.push(0, MidiMessage::Meta(MetaEvent::EndOfTrack));
+    midi.add_track(track);
+
+    // running_status alone remains strictly lossless (keeps NoteOff { velocity: 0 }).
+    let rs_only = midi
+        .to_bytes_with_options(WriteOptions::new().running_status(true))
+        .unwrap();
+    assert_eq!(MidiFile::from_bytes(&rs_only).unwrap(), midi);
+
+    // Enabling note_off_as_note_on_zero rewrites only velocity-0 NoteOffs as NoteOn(0),
+    // unlocking full running-status compression while preserving non-zero release velocity.
+    let rs_plus_rewrite = midi
+        .to_bytes_with_options(
+            WriteOptions::new()
+                .running_status(true)
+                .note_off_as_note_on_zero(true),
+        )
+        .unwrap();
+    assert!(
+        rs_plus_rewrite.len() < rs_only.len(),
+        "expected smaller output with note_off_as_note_on_zero ({}) < running_status only ({})",
+        rs_plus_rewrite.len(),
+        rs_only.len()
+    );
+
+    let reparsed = MidiFile::from_bytes(&rs_plus_rewrite).unwrap();
+    let events = &reparsed.tracks[0].events;
+    // The first three note-offs became NoteOn { velocity: 0 }.
+    assert!(matches!(
+        events[1].message,
+        MidiMessage::NoteOn {
+            channel: 0,
+            note: 60,
+            velocity: 0
+        }
+    ));
+    assert!(matches!(
+        events[3].message,
+        MidiMessage::NoteOn {
+            channel: 0,
+            note: 62,
+            velocity: 0
+        }
+    ));
+    assert!(matches!(
+        events[5].message,
+        MidiMessage::NoteOn {
+            channel: 0,
+            note: 64,
+            velocity: 0
+        }
+    ));
+    // Non-zero release velocity NoteOff is preserved losslessly as NoteOff.
+    assert!(matches!(
+        events[7].message,
+        MidiMessage::NoteOff {
+            channel: 0,
+            note: 67,
+            velocity: 64
+        }
+    ));
+    // Musical note extraction is completely identical.
+    assert_eq!(
+        reparsed.tracks[0].extract_notes(),
+        midi.tracks[0].extract_notes()
+    );
+}
+
+#[test]
+fn streaming_writer_validates_before_output_and_preallocates_large_payloads() {
+    // 1. Validation happens during the dry pass before writing any bytes.
+    let mut invalid = MidiFile::new(Format::MultiTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut ok_track = MidiTrack::new();
+    ok_track.push(0, MidiMessage::Meta(MetaEvent::EndOfTrack));
+    invalid.add_track(ok_track);
+
+    let mut bad_track = MidiTrack::new();
+    bad_track.push(
+        0,
+        MidiMessage::NoteOn {
+            channel: 16,
+            note: 60,
+            velocity: 100,
+        },
+    );
+    invalid.add_track(bad_track);
+
+    let mut out = Vec::new();
+    assert!(matches!(
+        invalid.write(&mut out),
+        Err(MidiError::ValueOutOfRange {
+            field: "channel",
+            ..
+        })
+    ));
+    assert!(
+        out.is_empty(),
+        "writer should emit 0 bytes when validation fails in dry pass"
+    );
+
+    // 2. Large SequencerSpecific payload round-trips with exact single-allocation Vec capacity.
+    assert_eq!(midi_oxide::MAX_VLQ, 0x0FFF_FFFF);
+    let payload: Vec<u8> = (0..262_144u32).map(|i| (i & 0xFF) as u8).collect();
+    let mut big = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut track = MidiTrack::with_capacity(2);
+    track.push(
+        0,
+        MidiMessage::Meta(MetaEvent::SequencerSpecific(payload.clone())),
+    );
+    track.push(0, MidiMessage::Meta(MetaEvent::EndOfTrack));
+    big.add_track(track);
+
+    let bytes = big.to_bytes().unwrap();
+    assert_eq!(bytes.capacity(), bytes.len());
+    let reparsed = MidiFile::from_bytes(&bytes).unwrap();
+    assert_eq!(reparsed, big);
+}

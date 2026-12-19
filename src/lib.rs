@@ -69,4 +69,5 @@ pub use types::{
     Format, KeySignature, MetaEvent, MidiEvent, MidiFile, MidiHeader, MidiMessage, MidiTrack,
     SmpteOffset, TimeDivision, TimeSignature,
 };
+pub use vlq::MAX_VLQ;
 pub use writer::WriteOptions;

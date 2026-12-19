@@ -27,7 +27,7 @@ Add `midi_oxide` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-midi_oxide = "0.1"
+midi_oxide = "0.2"
 ```
 
 ## Quick Start

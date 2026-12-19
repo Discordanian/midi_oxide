@@ -276,3 +276,44 @@ fn public_domain_bach_timing_and_notes() {
         .iter()
         .any(|e| matches!(e.message, MidiMessage::Meta(MetaEvent::EndOfTrack)))));
 }
+
+#[test]
+fn track_inspection_and_builder_meta_helpers() {
+    let mut lead_builder = TrackBuilder::new();
+    lead_builder
+        .name("Lead")
+        .meta(MetaEvent::TrackName("Ignored Secondary Name".into()))
+        .meta(MetaEvent::Marker("Intro".into()))
+        .sequencer_specific(vec![0xDE, 0xAD, 0xBE, 0xEF])
+        .note(60, 480)
+        .meta(MetaEvent::Lyrics("la".into()));
+    let lead = lead_builder.build();
+
+    // name() returns the first MetaEvent::TrackName.
+    assert_eq!(lead.name(), Some("Lead"));
+
+    // meta_events() yields only MetaEvent payloads in order (excluding NoteOn/NoteOff).
+    let metas: Vec<&MetaEvent> = lead.meta_events().collect();
+    assert_eq!(
+        metas,
+        vec![
+            &MetaEvent::TrackName("Lead".into()),
+            &MetaEvent::TrackName("Ignored Secondary Name".into()),
+            &MetaEvent::Marker("Intro".into()),
+            &MetaEvent::SequencerSpecific(vec![0xDE, 0xAD, 0xBE, 0xEF]),
+            &MetaEvent::Lyrics("la".into()),
+            &MetaEvent::EndOfTrack,
+        ]
+    );
+
+    let unnamed = TrackBuilder::new().build();
+    assert_eq!(unnamed.name(), None);
+
+    let mut midi = MidiFile::new(Format::MultiTrack, TimeDivision::TicksPerQuarterNote(480));
+    midi.add_track(unnamed);
+    midi.add_track(lead);
+
+    assert!(midi.track_by_name("Lead").is_some());
+    assert_eq!(midi.track_by_name("Lead").unwrap().name(), Some("Lead"));
+    assert!(midi.track_by_name("Drums").is_none());
+}

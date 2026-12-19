@@ -33,6 +33,11 @@ impl MidiFile {
         self.tracks.push(track);
         self.tracks.last_mut().expect("track was just pushed")
     }
+
+    /// Returns the first track whose [`MidiTrack::name`] matches `name`, if any.
+    pub fn track_by_name(&self, name: &str) -> Option<&MidiTrack> {
+        self.tracks.iter().find(|track| track.name() == Some(name))
+    }
 }
 
 /// Header chunk (`MThd`) metadata for a Standard MIDI File.
@@ -165,9 +170,32 @@ impl MidiTrack {
         Self { events: Vec::new() }
     }
 
+    /// Creates an empty MIDI track with pre-allocated capacity for at least `capacity` events.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            events: Vec::with_capacity(capacity),
+        }
+    }
+
     /// Appends a timed event to the end of the track.
     pub fn push(&mut self, delta_time: u32, message: MidiMessage) {
         self.events.push(MidiEvent::new(delta_time, message));
+    }
+
+    /// Returns an iterator over all [`MetaEvent`]s in this track in event order.
+    pub fn meta_events(&self) -> impl Iterator<Item = &MetaEvent> {
+        self.events.iter().filter_map(|event| match &event.message {
+            MidiMessage::Meta(meta) => Some(meta),
+            _ => None,
+        })
+    }
+
+    /// Returns the name of this track from its first [`MetaEvent::TrackName`] event, if present.
+    pub fn name(&self) -> Option<&str> {
+        self.meta_events().find_map(|meta| match meta {
+            MetaEvent::TrackName(name) => Some(name.as_str()),
+            _ => None,
+        })
     }
 
     /// Returns `true` if the track's final event is [`MetaEvent::EndOfTrack`].
@@ -266,8 +294,11 @@ pub enum MidiMessage {
     /// System Exclusive event (`0xF0 <len> <data>`).
     ///
     /// The payload excludes the leading `0xF0` status byte and typically ends with `0xF7`.
+    /// Payload length must not exceed [`crate::MAX_VLQ`] (`0x0FFF_FFFF` bytes).
     SysEx(Vec<u8>),
     /// Escaped or continuation System Exclusive event (`0xF7 <len> <data>`).
+    ///
+    /// Payload length must not exceed [`crate::MAX_VLQ`] (`0x0FFF_FFFF` bytes).
     Escape(Vec<u8>),
     /// Standard MIDI File Meta Event (`0xFF <type> <len> <data>`).
     Meta(MetaEvent),
@@ -401,8 +432,12 @@ pub enum MetaEvent {
     /// Key Signature (`0x59`).
     KeySignature(KeySignature),
     /// Sequencer-Specific metadata (`0x7F`).
+    ///
+    /// Payload length must not exceed [`crate::MAX_VLQ`] (`0x0FFF_FFFF` bytes).
     SequencerSpecific(Vec<u8>),
     /// Any non-standard or unrecognized meta event preserved losslessly.
+    ///
+    /// Payload length must not exceed [`crate::MAX_VLQ`] (`0x0FFF_FFFF` bytes).
     Unknown {
         /// Raw meta event type byte (`0x00..=0x7F`).
         meta_type: u8,
