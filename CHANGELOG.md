@@ -4,6 +4,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-19
+
+### Added
+- `MidiFile::to_file_with_options(path, options)` to serialize directly to a file with custom `WriteOptions`, validating before creating or truncating the output file.
+- `MidiFile::serialized_len(options)` returning the exact serialized byte count (`u64`) without allocating or writing output.
+- `TrackBuilder::with_capacity(usize)` for pre-allocating scheduled event storage.
+- `NoteOn` struct (re-exported at the crate root) and `MidiTrack::note_ons(&self)` zero-allocation iterator yielding active note-on events (`velocity > 0`) paired with cumulative absolute ticks.
+
+### Changed
+- `MidiFile::read` now streams `MTrk` chunks directly through a bounded `Read::take` adapter (draining any trailing bytes after `EndOfTrack`), eliminating intermediate full-track byte buffering and halving peak memory when reading tracks with large payloads.
+- Included `CHANGELOG.md` in the published `.crate` archive.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
@@ -41,7 +53,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - High-level `Note` extraction/encoding and ergonomic `TrackBuilder` (sequential cursor and absolute-tick placement).
 - Track and file transforms (`transpose`, `transpose_all`, `quantize`, `to_format_0`, `to_format_1_by_channel`).
 
-[Unreleased]: https://github.com/Discordanian/midi_oxide/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Discordanian/midi_oxide/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Discordanian/midi_oxide/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Discordanian/midi_oxide/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Discordanian/midi_oxide/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Discordanian/midi_oxide/releases/tag/v0.1.0

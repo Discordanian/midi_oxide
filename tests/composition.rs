@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use midi_oxide::{
     gm, pitch, BeatGrid, Chord, Format, MetaEvent, MidiError, MidiFile, MidiMessage, MidiTrack,
-    Note, PitchClass, Scale, TempoMap, TimeDivision, TrackBuilder,
+    Note, NoteOn, PitchClass, Scale, TempoMap, TimeDivision, TrackBuilder,
 };
 
 fn fixture_path(name: &str) -> PathBuf {
@@ -316,4 +316,64 @@ fn track_inspection_and_builder_meta_helpers() {
     assert!(midi.track_by_name("Lead").is_some());
     assert_eq!(midi.track_by_name("Lead").unwrap().name(), Some("Lead"));
     assert!(midi.track_by_name("Drums").is_none());
+}
+
+#[test]
+fn track_builder_with_capacity_and_note_ons_iterator() {
+    let mut builder = TrackBuilder::with_capacity(16);
+    builder
+        .name("Synth")
+        .velocity(90)
+        .note(60, 240)
+        .rest(120)
+        .channel(2)
+        .note_vel(64, 110, 480)
+        // Explicit velocity-0 NoteOn should NOT be yielded by note_ons().
+        .event_at(
+            840,
+            MidiMessage::NoteOn {
+                channel: 2,
+                note: 64,
+                velocity: 0,
+            },
+        );
+
+    let track = builder.build();
+    let note_ons: Vec<NoteOn> = track.note_ons().collect();
+    assert_eq!(
+        note_ons,
+        vec![
+            NoteOn {
+                tick: 0,
+                channel: 0,
+                note: 60,
+                velocity: 90,
+            },
+            NoteOn {
+                tick: 360,
+                channel: 2,
+                note: 64,
+                velocity: 110,
+            },
+        ]
+    );
+
+    // Cross-check against a real multi-track fixture: note_ons() should match extract_notes() count & starts.
+    let bach = MidiFile::from_file(fixture_path("bach-sinfonia-bwv801.mid")).unwrap();
+    for t in &bach.tracks {
+        let mut from_note_ons: Vec<(u64, u8, u8, u8)> = t
+            .note_ons()
+            .map(|n| (n.tick, n.channel, n.note, n.velocity))
+            .collect();
+        from_note_ons.sort();
+
+        let mut from_extract: Vec<(u64, u8, u8, u8)> = t
+            .extract_notes()
+            .into_iter()
+            .map(|n| (n.start_tick, n.channel, n.note, n.velocity))
+            .collect();
+        from_extract.sort();
+
+        assert_eq!(from_note_ons, from_extract);
+    }
 }

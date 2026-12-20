@@ -62,7 +62,7 @@ pub mod writer;
 
 pub use builder::TrackBuilder;
 pub use error::{MidiError, Result};
-pub use note::Note;
+pub use note::{Note, NoteOn};
 pub use pitch::{Chord, PitchClass, Scale};
 pub use timing::{BeatGrid, TempoChange, TempoMap, DEFAULT_TEMPO_US};
 pub use types::{

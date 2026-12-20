@@ -623,3 +623,143 @@ fn streaming_writer_validates_before_output_and_preallocates_large_payloads() {
     let reparsed = MidiFile::from_bytes(&bytes).unwrap();
     assert_eq!(reparsed, big);
 }
+
+#[test]
+fn streaming_reader_drains_trailing_bytes_and_rejects_truncated_tracks() {
+    // Track 0 has EndOfTrack + 4 trailing padding bytes; Track 1 follows immediately.
+    let mut raw = Vec::new();
+    raw.extend_from_slice(b"MThd");
+    raw.extend_from_slice(&6u32.to_be_bytes());
+    raw.extend_from_slice(&1u16.to_be_bytes()); // Format 1
+    raw.extend_from_slice(&2u16.to_be_bytes()); // 2 tracks
+    raw.extend_from_slice(&480u16.to_be_bytes());
+
+    let track0_payload: &[u8] = &[
+        0x00, 0x90, 0x3C, 0x64, // NoteOn C4
+        0x00, 0xFF, 0x2F, 0x00, // EndOfTrack
+        0xDE, 0xAD, 0xBE, 0xEF, // 4 trailing bytes after EndOfTrack
+    ];
+    raw.extend_from_slice(b"MTrk");
+    raw.extend_from_slice(&(track0_payload.len() as u32).to_be_bytes());
+    raw.extend_from_slice(track0_payload);
+
+    let track1_payload: &[u8] = &[
+        0x00, 0x91, 0x40, 0x50, // NoteOn E4 ch 1
+        0x00, 0xFF, 0x2F, 0x00, // EndOfTrack
+    ];
+    raw.extend_from_slice(b"MTrk");
+    raw.extend_from_slice(&(track1_payload.len() as u32).to_be_bytes());
+    raw.extend_from_slice(track1_payload);
+
+    let parsed = MidiFile::from_bytes(&raw).expect("should drain trailing bytes and parse track 1");
+    assert_eq!(parsed.num_tracks(), 2);
+    assert_eq!(parsed.tracks[0].events.len(), 2);
+    assert_eq!(parsed.tracks[1].events.len(), 2);
+    assert!(matches!(
+        parsed.tracks[1].events[0].message,
+        MidiMessage::NoteOn {
+            channel: 1,
+            note: 0x40,
+            velocity: 0x50
+        }
+    ));
+
+    // Truncated trailing bytes should fail with UnexpectedEof.
+    let truncated_trailing = &raw[..14 + 8 + 10]; // stops 2 bytes into trailing padding
+    assert!(matches!(
+        MidiFile::from_bytes(truncated_trailing),
+        Err(MidiError::UnexpectedEof("MTrk trailing bytes"))
+    ));
+
+    // Malformed huge MTrk length on tiny input fails immediately without OOM.
+    let mut huge_len = Vec::new();
+    huge_len.extend_from_slice(b"MThd");
+    huge_len.extend_from_slice(&6u32.to_be_bytes());
+    huge_len.extend_from_slice(&0u16.to_be_bytes());
+    huge_len.extend_from_slice(&1u16.to_be_bytes());
+    huge_len.extend_from_slice(&480u16.to_be_bytes());
+    huge_len.extend_from_slice(b"MTrk");
+    huge_len.extend_from_slice(&u32::MAX.to_be_bytes());
+    huge_len.extend_from_slice(&[0x00, 0x90, 0x3C, 0x64]); // truncated stream
+    assert!(matches!(
+        MidiFile::from_bytes(&huge_len),
+        Err(MidiError::UnexpectedEof(_))
+    ));
+}
+
+#[test]
+fn to_file_with_options_and_serialized_len() {
+    let mut midi = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut track = MidiTrack::new();
+    for note in [60, 64, 67] {
+        track.push(
+            0,
+            MidiMessage::NoteOn {
+                channel: 0,
+                note,
+                velocity: 100,
+            },
+        );
+        track.push(
+            240,
+            MidiMessage::NoteOff {
+                channel: 0,
+                note,
+                velocity: 0,
+            },
+        );
+    }
+    midi.add_track(track);
+
+    let option_sets = [
+        WriteOptions::default(),
+        WriteOptions::new().running_status(true),
+        WriteOptions::new()
+            .running_status(true)
+            .note_off_as_note_on_zero(true),
+        WriteOptions::new().auto_end_of_track(false),
+    ];
+
+    for opts in option_sets {
+        let expected_len = midi.serialized_len(opts).unwrap();
+        let bytes = midi.to_bytes_with_options(opts).unwrap();
+        assert_eq!(expected_len, bytes.len() as u64);
+    }
+
+    let compact_opts = WriteOptions::new()
+        .running_status(true)
+        .note_off_as_note_on_zero(true);
+    let tmp_path = std::env::temp_dir().join("midi_oxide_options_test.mid");
+    midi.to_file_with_options(&tmp_path, compact_opts)
+        .expect("to_file_with_options should succeed");
+
+    let file_len = fs::metadata(&tmp_path).unwrap().len();
+    assert_eq!(file_len, midi.serialized_len(compact_opts).unwrap());
+
+    let loaded = MidiFile::from_file(&tmp_path).unwrap();
+    let _ = fs::remove_file(&tmp_path);
+    assert_eq!(
+        loaded.tracks[0].extract_notes(),
+        midi.tracks[0].extract_notes()
+    );
+
+    // Invalid MidiFile fails validation before creating/touching the output file.
+    let mut invalid = MidiFile::new(Format::SingleTrack, TimeDivision::TicksPerQuarterNote(480));
+    let mut bad_track = MidiTrack::new();
+    bad_track.push(
+        0,
+        MidiMessage::NoteOn {
+            channel: 16,
+            note: 60,
+            velocity: 100,
+        },
+    );
+    invalid.add_track(bad_track);
+
+    let never_created = std::env::temp_dir().join("midi_oxide_should_not_exist.mid");
+    let _ = fs::remove_file(&never_created);
+    assert!(invalid
+        .to_file_with_options(&never_created, WriteOptions::default())
+        .is_err());
+    assert!(!never_created.exists());
+}

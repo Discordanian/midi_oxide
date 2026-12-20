@@ -45,13 +45,19 @@ impl Default for TrackBuilder {
 impl TrackBuilder {
     /// Creates a new [`TrackBuilder`] starting at tick `0`, channel `0`, velocity `100`.
     pub fn new() -> Self {
+        Self::with_capacity(0)
+    }
+
+    /// Creates a new [`TrackBuilder`] with pre-allocated capacity for at least `capacity`
+    /// scheduled events (note that each note schedules 2 events: `NoteOn` and `NoteOff`).
+    pub fn with_capacity(capacity: usize) -> Self {
         Self {
             cursor: 0,
             channel: 0,
             velocity: 100,
             release_velocity: 0,
             next_order: 0,
-            scheduled: Vec::new(),
+            scheduled: Vec::with_capacity(capacity),
         }
     }
 

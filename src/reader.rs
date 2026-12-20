@@ -57,8 +57,13 @@ impl MidiFile {
         while tracks.len() < usize::from(num_tracks) {
             let (id, length) = read_chunk_header(&mut reader, "chunk header")?;
             if &id == b"MTrk" {
-                let track_bytes = read_vec_exact(&mut reader, length as usize, "MTrk payload")?;
-                tracks.push(parse_track(&track_bytes)?);
+                let mut track_reader = (&mut reader).take(u64::from(length));
+                let track = parse_track(&mut track_reader)?;
+                let remaining = track_reader.limit();
+                if remaining > 0 {
+                    skip_exact(&mut track_reader, remaining, "MTrk trailing bytes")?;
+                }
+                tracks.push(track);
             } else {
                 // Per SMF 1.0, skip unrecognized chunks gracefully.
                 skip_exact(&mut reader, u64::from(length), "unknown chunk payload")?;
@@ -76,14 +81,13 @@ fn read_chunk_header<R: Read>(reader: &mut R, context: &'static str) -> Result<(
     Ok((id, length))
 }
 
-fn parse_track(data: &[u8]) -> Result<MidiTrack> {
-    let mut cursor = Cursor::new(data);
+fn parse_track<R: Read>(reader: &mut io::Take<R>) -> Result<MidiTrack> {
     let mut events = Vec::new();
     let mut running_status: Option<u8> = None;
 
-    while (cursor.position() as usize) < data.len() {
-        let delta_time = read_vlq(&mut cursor)?;
-        let byte = read_u8(&mut cursor, "event status byte")?;
+    while reader.limit() > 0 {
+        let delta_time = read_vlq(reader)?;
+        let byte = read_u8(reader, "event status byte")?;
 
         let (status, first_data) = if byte < 0x80 {
             let Some(rs) = running_status else {
@@ -102,7 +106,7 @@ fn parse_track(data: &[u8]) -> Result<MidiTrack> {
             (byte, None)
         };
 
-        let message = parse_message(&mut cursor, status, first_data)?;
+        let message = parse_message(reader, status, first_data)?;
         let is_eot = matches!(message, MidiMessage::Meta(MetaEvent::EndOfTrack));
         events.push(MidiEvent::new(delta_time, message));
 

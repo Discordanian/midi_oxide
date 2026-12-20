@@ -46,7 +46,48 @@ impl Note {
     }
 }
 
+/// A lightweight active note-on event (`velocity > 0`) paired with its absolute tick position.
+///
+/// Yielded by [`MidiTrack::note_ons`] without the `HashMap` pairing overhead of
+/// [`MidiTrack::extract_notes`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoteOn {
+    /// Absolute tick position of this note-on event.
+    pub tick: u64,
+    /// MIDI channel (`0..=15`).
+    pub channel: u8,
+    /// MIDI note number (`0..=127`).
+    pub note: u8,
+    /// Attack velocity (`1..=127`).
+    pub velocity: u8,
+}
+
 impl MidiTrack {
+    /// Returns a zero-allocation iterator over all active note-on events (`velocity > 0`) in
+    /// this track, each paired with its cumulative absolute tick position.
+    ///
+    /// Unlike [`MidiTrack::extract_notes`], this skips `NoteOff` pairing and avoids any heap
+    /// allocation.
+    pub fn note_ons(&self) -> impl Iterator<Item = NoteOn> + '_ {
+        let mut tick = 0u64;
+        self.events.iter().filter_map(move |event| {
+            tick = tick.saturating_add(u64::from(event.delta_time));
+            match event.message {
+                MidiMessage::NoteOn {
+                    channel,
+                    note,
+                    velocity,
+                } if velocity > 0 => Some(NoteOn {
+                    tick,
+                    channel,
+                    note,
+                    velocity,
+                }),
+                _ => None,
+            }
+        })
+    }
+
     /// Extracts paired [`Note`]s from this track's `NoteOn` and `NoteOff` events.
     ///
     /// - Both `MidiMessage::NoteOff` and `MidiMessage::NoteOn { velocity: 0, .. }` terminate

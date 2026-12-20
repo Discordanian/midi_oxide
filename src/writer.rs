@@ -71,24 +71,47 @@ struct PreparedHeader {
 }
 
 impl PreparedHeader {
-    fn total_byte_len(&self) -> Option<usize> {
-        let mut total = 14usize; // MThd (4) + len (4) + body (6)
+    fn total_byte_len_u64(&self) -> u64 {
+        let mut total = 14u64; // MThd (4) + len (4) + body (6)
         for &track_len in &self.track_lengths {
-            total = total.checked_add(8)?; // MTrk (4) + len (4)
-            total = total.checked_add(usize::try_from(track_len).ok()?)?;
+            total = total.saturating_add(8 + u64::from(track_len)); // MTrk (4) + len (4) + payload
         }
-        Some(total)
+        total
+    }
+
+    fn total_byte_len(&self) -> Option<usize> {
+        usize::try_from(self.total_byte_len_u64()).ok()
     }
 }
 
 impl MidiFile {
-    /// Serializes this MIDI file and writes it to the given filesystem path.
+    /// Serializes this MIDI file and writes it to the given filesystem path using default
+    /// [`WriteOptions`].
     pub fn to_file<P: AsRef<Path>>(&self, path: P) -> Result<()> {
+        self.to_file_with_options(path, WriteOptions::default())
+    }
+
+    /// Serializes this MIDI file and writes it to the given filesystem path using custom
+    /// [`WriteOptions`].
+    ///
+    /// Validates the MIDI file before creating or truncating the destination file.
+    pub fn to_file_with_options<P: AsRef<Path>>(
+        &self,
+        path: P,
+        options: WriteOptions,
+    ) -> Result<()> {
+        let prepared = self.prepare_write(options)?;
         let file = File::create(path)?;
         let mut writer = BufWriter::new(file);
-        self.write(&mut writer)?;
+        self.write_prepared(&mut writer, &prepared, options)?;
         writer.flush()?;
         Ok(())
+    }
+
+    /// Computes the exact serialized byte length of this MIDI file for the given
+    /// [`WriteOptions`] without allocating or writing output.
+    pub fn serialized_len(&self, options: WriteOptions) -> Result<u64> {
+        Ok(self.prepare_write(options)?.total_byte_len_u64())
     }
 
     /// Serializes this MIDI file into a `Vec<u8>` using default [`WriteOptions`].
